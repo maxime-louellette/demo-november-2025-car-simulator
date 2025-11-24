@@ -18,36 +18,36 @@ export default function App() {
   const { data: doorsData, isLoading: doorsLoading } = useDoors()
   const { data: obd2Data, isLoading: obd2Loading } = useObd2()
 
-  // Note: In the previous turn, we removed local state from here because it's handled in VehicleProvider.
-  // However, the current file content shows local state being used again.
-  // I will trust the current file content but I suspect it might be slightly broken if useDoors returns the context data directly.
-  // Let's check use-vehicle.ts content again to be sure.
-  
-  // ... actually, let's just copy the logic as is from the read_file output of page.tsx
-  // but I'll clean up the unused imports if any.
-
   const updateDoor = useUpdateDoor()
   const updateObd2 = useUpdateObd2()
   const lockAll = useLockAllDoors()
   const unlockAll = useUnlockAllDoors()
 
+  // Map UI door IDs to API door IDs
+  const doorIdMap: Record<string, string> = {
+    fl: "row1_driver",
+    fr: "row1_passenger",
+    rl: "row2_driver",
+    rr: "row2_passenger",
+  }
+
   // Transform API door data to component format
   const doorsMap = doorsData || {}
 
   const doorsUi = {
-    fl: doorsMap["fl"]?.is_open ?? false,
-    fr: doorsMap["fr"]?.is_open ?? false,
-    rl: doorsMap["rl"]?.is_open ?? false,
-    rr: doorsMap["rr"]?.is_open ?? false,
+    fl: doorsMap[doorIdMap.fl]?.is_open ?? false,
+    fr: doorsMap[doorIdMap.fr]?.is_open ?? false,
+    rl: doorsMap[doorIdMap.rl]?.is_open ?? false,
+    rr: doorsMap[doorIdMap.rr]?.is_open ?? false,
     trunk: doorsMap["trunk"]?.is_open ?? false,
     hood: doorsMap["hood"]?.is_open ?? false,
   }
 
   const locksUi = {
-    fl: doorsMap["fl"]?.is_locked ?? false,
-    fr: doorsMap["fr"]?.is_locked ?? false,
-    rl: doorsMap["rl"]?.is_locked ?? false,
-    rr: doorsMap["rr"]?.is_locked ?? false,
+    fl: doorsMap[doorIdMap.fl]?.is_locked ?? false,
+    fr: doorsMap[doorIdMap.fr]?.is_locked ?? false,
+    rl: doorsMap[doorIdMap.rl]?.is_locked ?? false,
+    rr: doorsMap[doorIdMap.rr]?.is_locked ?? false,
   }
 
   const isEngineOn = (obd2Data?.engine_rpm ?? 0) > 0
@@ -58,21 +58,25 @@ export default function App() {
   const temp = 90
 
   const toggleDoor = (doorId: string) => {
-    const door = doorsMap[doorId]
+    // Map UI door ID to API door ID
+    const apiDoorId = doorIdMap[doorId] || doorId
+    const door = doorsMap[apiDoorId]
     if (!door) return
 
     updateDoor.mutate({
-      id: doorId,
+      id: apiDoorId,
       update: { is_open: !door.is_open },
     })
   }
 
   const toggleLock = (doorId: string) => {
-    const door = doorsMap[doorId]
+    // Map UI door ID to API door ID
+    const apiDoorId = doorIdMap[doorId] || doorId
+    const door = doorsMap[apiDoorId]
     if (!door) return
 
     updateDoor.mutate({
-      id: doorId,
+      id: apiDoorId,
       update: { is_locked: !door.is_locked },
     })
   }
@@ -107,9 +111,15 @@ export default function App() {
     updateObd2.mutate({ odometer: newOdometer })
   }
 
-  // Demo controls
-  const accelerate = () => handleSpeedChange(Math.min(220, speed + 5))
-  const brake = () => handleSpeedChange(Math.max(0, speed - 10))
+  // Demo controls - use callback to get current speed
+  const accelerate = () => {
+    const currentSpeed = obd2Data?.vehicle_speed ?? 0
+    handleSpeedChange(Math.min(220, currentSpeed + 5))
+  }
+  const brake = () => {
+    const currentSpeed = obd2Data?.vehicle_speed ?? 0
+    handleSpeedChange(Math.max(0, currentSpeed - 10))
+  }
 
   if (doorsLoading || obd2Loading) {
     return (

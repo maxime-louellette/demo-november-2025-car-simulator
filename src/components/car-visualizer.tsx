@@ -79,6 +79,7 @@ export function CarVisualizer({ doors, locks, onToggleDoor, onToggleLock }: CarV
           onLockToggle={() => onToggleLock("fl")}
           className="top-16 -left-1.5 origin-[top_right]"
           label="FL"
+          side="left"
         />
 
         {/* Front Right */}
@@ -89,6 +90,7 @@ export function CarVisualizer({ doors, locks, onToggleDoor, onToggleLock }: CarV
           onLockToggle={() => onToggleLock("fr")}
           className="top-16 -right-1.5 origin-[top_left]"
           label="FR"
+          side="right"
         />
 
         {/* Rear Left */}
@@ -97,8 +99,9 @@ export function CarVisualizer({ doors, locks, onToggleDoor, onToggleLock }: CarV
           isLocked={locks.rl}
           onClick={() => onToggleDoor("rl")}
           onLockToggle={() => onToggleLock("rl")}
-          className="bottom-20 -left-1.5 origin-[bottom_right] h-16"
+          className="bottom-20 -left-1.5 origin-[top_right] h-16"
           label="RL"
+          side="left"
         />
 
         {/* Rear Right */}
@@ -107,8 +110,9 @@ export function CarVisualizer({ doors, locks, onToggleDoor, onToggleLock }: CarV
           isLocked={locks.rr}
           onClick={() => onToggleDoor("rr")}
           onLockToggle={() => onToggleLock("rr")}
-          className="bottom-20 -right-1.5 origin-[bottom_left] h-16"
+          className="bottom-20 -right-1.5 origin-[top_left] h-16"
           label="RR"
+          side="right"
         />
 
         {/* Hood */}
@@ -140,6 +144,7 @@ function Door({
   onLockToggle,
   className,
   label,
+  side,
 }: {
   isOpen: boolean
   isLocked: boolean
@@ -147,6 +152,7 @@ function Door({
   onLockToggle: () => void
   className?: string
   label: string
+  side: "left" | "right"
 }) {
   return (
     <div
@@ -154,8 +160,8 @@ function Door({
         "absolute w-2 h-20 bg-card border border-white/30 transition-all duration-500 z-30 flex items-center justify-center group",
         isOpen ? "bg-primary/10 border-primary shadow-[0_0_15px_rgba(var(--primary),0.3)]" : "hover:bg-white/10",
         // Specific rotation based on side (inferred from className or passed explicitly would be better, but using group classes for now)
-        className?.includes("left") && isOpen && "-rotate-45 translate-x-[-4px]",
-        className?.includes("right") && isOpen && "rotate-45 translate-x-[4px]",
+        side === "left" && isOpen && "rotate-45 translate-x-1",
+        side === "right" && isOpen && "-rotate-45 -translate-x-1",
         className,
       )}
     >

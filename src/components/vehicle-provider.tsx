@@ -1,6 +1,7 @@
 "use client"
 
-import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react'
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { client } from "@/lib/client"
 import type { DoorId, DoorStatus, DoorUpdate, Obd2Snapshot, Obd2Update } from "@/lib/api"
 
@@ -19,8 +20,9 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
   const [doors, setDoors] = useState<Record<string, DoorStatus>>()
   const [obd2, setObd2] = useState<Obd2Snapshot>()
   
-  const pendingDoorUpdates = useRef<Record<string, DoorUpdate>>({})
-  const pendingObd2Updates = useRef<Obd2Update>({})
+  // Track if we need to sync
+  const needsDoorsSync = useRef(false)
+  const needsObd2Sync = useRef(false)
 
   // Initial Sync
   useEffect(() => {
@@ -39,56 +41,91 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
     fetchInitial()
   }, [])
 
-  // Sync Loop
-  useEffect(() => {
-    const interval = setInterval(async () => {
-        // Process Door Updates
-        const doorUpdates = { ...pendingDoorUpdates.current }
-        pendingDoorUpdates.current = {} // Clear immediately
-        
-        const doorPromises = Object.entries(doorUpdates).map(async ([id, update]) => {
-             await client.PATCH("/doors/{door_id}", {
-                params: { path: { door_id: id as DoorId } },
-                body: update,
-              })
-        })
+  // Mutation to sync doors with retry
+  const syncDoorsMutation = useMutation({
+    mutationFn: async (doorsState: Record<string, DoorStatus>) => {
+      await Promise.all(
+        Object.entries(doorsState).map(([id, status]) =>
+          client.PATCH("/doors/{door_id}", {
+            params: { path: { door_id: id as DoorId } },
+            body: {
+              is_open: status.is_open,
+              is_locked: status.is_locked,
+            }
+          })
+        )
+      )
+    },
+    retry: true,
+    retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
+  })
 
-        // Process OBD2 Updates
-        const obd2Update = { ...pendingObd2Updates.current }
-        let obd2Promise = Promise.resolve()
-        if (Object.keys(obd2Update).length > 0) {
-            pendingObd2Updates.current = {} 
-            // @ts-ignore
-            obd2Promise = client.POST("/obd2", { body: obd2Update }).then(() => {})
+  // Mutation to sync OBD2 with retry
+  const syncObd2Mutation = useMutation({
+    mutationFn: async (obd2State: Obd2Snapshot) => {
+      await client.POST("/obd2", { 
+        body: {
+          vehicle_speed: obd2State.vehicle_speed,
+          engine_rpm: obd2State.engine_rpm,
+          coolant_temp: obd2State.coolant_temp,
+          oil_temp: obd2State.oil_temp,
+          fuel_level: obd2State.fuel_level,
+          fuel_rate: obd2State.fuel_rate,
+          maf: obd2State.maf,
+          odometer: obd2State.odometer,
+          vin: obd2State.vin,
         }
+      })
+    },
+    retry: true,
+    retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
+  })
 
-        await Promise.all([...doorPromises, obd2Promise])
-        
-    }, 2000) // 2 seconds
+  // Sync on change - cancel pending and send latest
+  useEffect(() => {
+    if (needsDoorsSync.current && doors) {
+      needsDoorsSync.current = false
+      // Reset the mutation to cancel any pending request
+      if (syncDoorsMutation.isPending) {
+        syncDoorsMutation.reset()
+      }
+      syncDoorsMutation.mutate(doors)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doors])
 
-    return () => clearInterval(interval)
-  }, [])
+  useEffect(() => {
+    if (needsObd2Sync.current && obd2) {
+      needsObd2Sync.current = false
+      // Reset the mutation to cancel any pending request
+      if (syncObd2Mutation.isPending) {
+        syncObd2Mutation.reset()
+      }
+      syncObd2Mutation.mutate(obd2)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [obd2])
 
   const updateDoor = useCallback((id: string, update: DoorUpdate) => {
     setDoors(prev => {
         if (!prev) return prev
         const currentDoor = prev[id]
         if (!currentDoor) return prev
+        needsDoorsSync.current = true
         return {
             ...prev,
             [id]: { ...currentDoor, ...update } as DoorStatus
         }
     })
-    pendingDoorUpdates.current[id] = { ...pendingDoorUpdates.current[id], ...update }
   }, [])
 
   const updateObd2 = useCallback((update: Obd2Update) => {
       setObd2(prev => {
           if (!prev) return prev
           const cleanUpdate = Object.fromEntries(Object.entries(update).filter(([_, v]) => v != null))
+          needsObd2Sync.current = true
           return { ...prev, ...cleanUpdate } as Obd2Snapshot
       })
-      pendingObd2Updates.current = { ...pendingObd2Updates.current, ...update }
   }, [])
 
   const lockAllDoors = useCallback(() => {
@@ -97,8 +134,8 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
           const newDoors = { ...prev }
           Object.keys(newDoors).forEach(key => {
               newDoors[key] = { ...newDoors[key], is_locked: true }
-              pendingDoorUpdates.current[key] = { ...pendingDoorUpdates.current[key], is_locked: true }
           })
+          needsDoorsSync.current = true
           return newDoors
       })
   }, [])
@@ -109,8 +146,8 @@ export function VehicleProvider({ children }: { children: React.ReactNode }) {
           const newDoors = { ...prev }
           Object.keys(newDoors).forEach(key => {
               newDoors[key] = { ...newDoors[key], is_locked: false }
-              pendingDoorUpdates.current[key] = { ...pendingDoorUpdates.current[key], is_locked: false }
           })
+          needsDoorsSync.current = true
           return newDoors
       })
   }, [])
